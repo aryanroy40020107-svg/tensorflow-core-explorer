@@ -1,0 +1,55 @@
+name: Build and Deploy TensorFlow Core Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout TensorFlow Core Milestones (v0.12.0 -> v2.0.0 -> Latest)
+        run: |
+          mkdir -p /tmp/repos
+          TF_HOST="github.com"
+          TF_PATH="tensorflow/tensorflow.git"
+          TF_REPO="https://${TF_HOST}/${TF_PATH}"
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "v0.12.0" "$TF_REPO" "/tmp/repos/tf-v0.12.0"
+          git -C "/tmp/repos/tf-v0.12.0" sparse-checkout set --no-cone \
+            tensorflow/core/framework \
+            tensorflow/core/common_runtime
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "v2.0.0" "$TF_REPO" "/tmp/repos/tf-v2.0.0"
+          git -C "/tmp/repos/tf-v2.0.0" sparse-checkout set --no-cone \
+            tensorflow/python/eager \
+            tensorflow/python/autograph \
+            tensorflow/core/common_runtime/eager
+
+          git clone --depth 1 --filter=blob:none --sparse "$TF_REPO" "/tmp/repos/tf-latest"
+          git -C "/tmp/repos/tf-latest" sparse-checkout set --no-cone \
+            tensorflow/core/framework \
+            tensorflow/core/common_runtime \
+            tensorflow/core/kernels/matmul_op_impl.h \
+            tensorflow/python/eager
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
